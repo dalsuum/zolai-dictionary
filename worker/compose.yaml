@@ -1,0 +1,17 @@
+services:
+  pilot:
+    image: node:24-bookworm-slim
+    working_dir: /data
+    user: "${LOCAL_UID:-1000}:${LOCAL_GID:-1000}"
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    volumes:
+      - ../app:/project/app:ro
+      - ../db:/project/db:ro
+      - ./pilot.mjs:/project/worker/pilot.mjs:ro
+      - ./data.local:/data
+      - ./openrouter.local:/run/secrets/openrouter:ro
+    environment:
+      OPENROUTER_MODEL: "${OPENROUTER_MODEL:-openai/gpt-4.1-mini}"
+    entrypoint: ["node", "/project/worker/pilot.mjs"]

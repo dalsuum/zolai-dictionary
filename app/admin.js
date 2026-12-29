@@ -232,6 +232,7 @@ function populatePosSelect() {
 // ── Edit modal ────────────────────────────────────────────────────────────────
 function resetCandidate() {
   candidate = null;
+  document.getElementById('aiReview')?.remove();
   document.getElementById('f-word').readOnly = false;
   document.getElementById('corpusContext')?.remove();
 }
@@ -246,6 +247,19 @@ function openCandidate(item) {
   context.id = 'corpusContext';
   context.style.cssText = 'max-height:8rem;overflow:auto;overflow-wrap:anywhere';
   context.textContent = item.ref + ' — ' + item.sentence;
+  if (item.draft) {
+    const d = item.draft;
+    context.textContent = 'AI · ' + d.status + ' — ' + d.reason + ' | ' + context.textContent;
+    document.getElementById('f-pos').value = d.pos === -1 || d.status === 'abstain' ? '' : String(d.pos);
+    if (d.status !== 'abstain') {
+      document.getElementById('f-sense-en').value = d.en;
+      document.getElementById('f-sense-my').value = d.my;
+    }
+    const label = document.createElement('label');
+    label.id = 'aiReview';
+    label.innerHTML = '<input type="checkbox"> I checked the meanings and part of speech.';
+    document.getElementById('modalSaveBtn').before(label);
+  }
   document.getElementById('modalTitle').after(context);
   document.getElementById('modalTitle').textContent = 'Review missing word';
   document.getElementById('modalSaveBtn').textContent = 'Publish new word';
@@ -294,6 +308,11 @@ async function handleSave() {
   const notes   = document.getElementById('f-notes').value.trim();
   if (!word || !senseEn) { showToast('Zolai word and English meaning are required.', 'error'); return; }
 
+  if (candidate?.draft && (!document.querySelector('#aiReview input')?.checked ||
+      !Number.isInteger(wrte) || !senseMy)) {
+    showToast('Check both meanings, choose a part of speech and confirm review.', 'error');
+    return;
+  }
   // Disable Save button to prevent double-clicks while waiting for Firestore
   const $btn = document.getElementById('modalSaveBtn');
   if ($btn) { $btn.disabled = true; $btn.textContent = 'Saving…'; }
