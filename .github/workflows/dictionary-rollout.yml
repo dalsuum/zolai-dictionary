@@ -1,4 +1,4 @@
-name: Verify dictionary Firebase release
+name: Migrate and secure the dictionary
 on:
   push:
     branches: [security/verify-dictionary-rollout]
@@ -33,5 +33,26 @@ jobs:
           echo "::add-mask::$ADMIN_EMAIL"
           export ADMIN_EMAIL
           node functions/ops/rollout.mjs check
-      - name: Validate rules with Firebase
-        run: ./node_modules/.bin/firebase deploy --only firestore:rules --project zolai-dictionary --non-interactive --dry-run
+          node functions/ops/rollout.mjs apply
+          node functions/ops/rollout.mjs verify
+      - name: Deploy only the tested Firestore rules and verify the release
+        working-directory: functions
+        run: |
+          node --input-type=module <<'JS'
+          import { initializeApp } from 'firebase-admin/app';
+          import { getSecurityRules } from 'firebase-admin/security-rules';
+          import { readFileSync } from 'node:fs';
+          const app = initializeApp({projectId:'zolai-dictionary'});
+          const api = getSecurityRules(app);
+          const rules = readFileSync('../firestore.rules','utf8');
+          const current = await api.getFirestoreRuleset();
+          const known = ['/databases/{database}/documents','/config/{configId}','/edits/{wordKey}','/{document=**}'];
+          const observed = [...current.source[0].content.matchAll(/match\s+(\/[^\s]+)/g)].map(m=>m[1]);
+          if (current.source.length !== 1 || !observed.length || observed.some(path=>!known.includes(path))) {
+            throw new Error('Review existing collection rules before replacing them.');
+          }
+          const released = await api.releaseFirestoreRulesetFromSource(rules);
+          const active = await api.getFirestoreRuleset();
+          if (released.name !== active.name || active.source[0].content.trim() !== rules.trim()) throw new Error('Release verification needed.');
+          console.log('Rules released and confirmed.');
+          JS
