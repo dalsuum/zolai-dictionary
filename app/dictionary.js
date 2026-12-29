@@ -18,7 +18,7 @@ import { normalise } from './utils.js';
 const IDB_NAME    = 'zolai_dict';
 const IDB_VERSION = 1;
 const IDB_STORE   = 'data';
-const CACHE_KEY   = 'words_v3';
+const CACHE_KEY   = 'words_v4';
 const CACHE_TTL   = 24 * 60 * 60 * 1000; // 24 hours
 
 export class DictionaryService {
@@ -49,7 +49,7 @@ export class DictionaryService {
       onProgress?.('Ready', 100);
     } else {
       onProgress?.('Downloading dictionary…', 20);
-      const res = await fetch('./db/words.json');
+      const res = await fetch('./db/words.json?v=4');
       if (!res.ok) throw new Error(`Download failed (${res.status}). Check your connection.`);
 
       onProgress?.('Parsing data…', 70);

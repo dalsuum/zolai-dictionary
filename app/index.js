@@ -1,4 +1,4 @@
-import { highlightEnglish } from './example-highlight.js';
+import { highlightEnglish, pairedQueries } from './example-highlight.js';
 import { DictionaryService } from './dictionary.js';
 import { debounce, sanitize, parseSense, parseExam, truncate, escapeRegex, MAX_QUERY_LENGTH } from './utils.js';
 
@@ -230,9 +230,10 @@ function cardHTML({ word, senses }, q) {
   const pos = svc.synset(en?.wrte ?? 0);
   const p   = pal(pos.id);
   const { definition } = parseSense(en?.sense ?? '');
+  const paired = pairedQueries(word.word, definition, q);
   return `<div class="word-card${selected===word.word?' is-active':''}" data-word="${sanitize(word.word)}">
-    <div class="wc-zolai">${hl(word.word, q)}</div>
-    <div class="wc-en">${hl(truncate(definition, 55), q)}</div>
+    <div class="wc-zolai">${hl(word.word, paired.tedim)}</div>
+    <div class="wc-en">${hl(truncate(definition, 55), paired.english)}</div>
     ${my ? `<div class="wc-my">${hl(truncate(my.sense, 45), q)}</div>` : ''}
     <div class="wc-foot"><span class="badge" style="background:${p.bg};color:${p.text};border-color:${p.bd}">${sanitize(pos.name)}</span></div>
   </div>`;
@@ -275,6 +276,8 @@ function renderDetail(word) {
   const prefs = svc.getPrefs();
   const q = query.trim();  // current search query for highlighting
 
+  const paired = pairedQueries(word, definition, q);
+
   // Image keyword — extract from definition, fallback to word
   const keyword = buildImgKeyword(definition);
   // Google Images search using best available term
@@ -293,7 +296,7 @@ function renderDetail(word) {
       </div>
     </div>` : ''}
 
-    <div class="detail-zolai">${hl(word, q)}</div>
+    <div class="detail-zolai">${hl(word, paired.tedim)}</div>
     <div class="detail-pos">
       <span class="badge" style="background:${p.bg};color:${p.text};border-color:${p.bd}">${sanitize(pos.name)}</span>
       ${pos.shortname ? `<span style="font-size:11px;color:var(--text-3);margin-left:5px">${sanitize(pos.shortname)}</span>` : ''}
@@ -302,7 +305,7 @@ function renderDetail(word) {
     <div class="meanings">
       <div class="meaning-row">
         <span class="lang-tag lang-en">EN</span>
-        <span class="meaning-en">${hl(definition, q)}</span>
+        <span class="meaning-en">${hl(definition, paired.english)}</span>
       </div>
       ${my ? `<div class="meaning-row">
         <span class="lang-tag lang-my">MM</span>
@@ -317,7 +320,7 @@ function renderDetail(word) {
 
     ${exZ ? `<div class="section">
       <div class="section-lbl">Example</div>
-      <p class="example-text">${hl(exZ, q)}</p>
+      <p class="example-text">${hl(exZ, paired.tedim)}</p>
       ${exT ? `<p class="example-trans">${highlightEnglish(exT, q, word, definition, exZ)}</p>` : ''}
     </div>` : ''}
 
