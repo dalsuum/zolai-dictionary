@@ -42,7 +42,9 @@ export function highlightEnglish(english, query, word, definition, tedim) {
     for (const m of english.matchAll(pattern))
       matches.push({start:m.index,end:m.index+m[0].length,paired});
   };
-  if (tokens.some(t => word.toLowerCase().includes(t.toLowerCase())) && whole(word).test(tedim)) {
+  const lookup = pairedQueries(word, definition, query);
+  if ((lookup.tedim !== query || tokens.some(t => word.toLowerCase().includes(t.toLowerCase()))) &&
+      whole(word).test(tedim)) {
     for (const phrase of equivalents(word,definition,english)) add(whole(phrase),true);
   }
   for (const token of tokens) add(new RegExp(escapeRegex(token),'gi'),false);
@@ -57,4 +59,19 @@ export function highlightEnglish(english, query, word, definition, tedim) {
     cursor = end;
   }
   return html + sanitize(english.slice(cursor));
+}
+
+// Link a headword to its primary English label when the entry lists synonyms.
+// Avoid treating verse fragments or words inside unrelated sentences as aliases.
+export function pairedQueries(word, definition, query) {
+  const defaults = { tedim: query, english: query };
+  const labels = definition.split(/\s+\/\s+/);
+  if (!query || labels.length < 2 || !labels.every(x => /^[a-z]+(?: [a-z]+)?$/i.test(x)))
+    return defaults;
+  const key = query.replace(/^"([^"]+)"$/, '$1').toLowerCase();
+  if (word.toLowerCase() === key)
+    return { tedim: query, english: '"' + labels[0] + '"' };
+  if (labels.some(x => x.toLowerCase() === key))
+    return { tedim: '"' + word + '"', english: query };
+  return defaults;
 }
