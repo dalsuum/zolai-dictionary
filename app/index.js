@@ -1,3 +1,4 @@
+import { highlightEnglish } from './example-highlight.js';
 import { DictionaryService } from './dictionary.js';
 import { debounce, sanitize, parseSense, parseExam, truncate, escapeRegex, MAX_QUERY_LENGTH } from './utils.js';
 
@@ -317,7 +318,7 @@ function renderDetail(word) {
     ${exZ ? `<div class="section">
       <div class="section-lbl">Example</div>
       <p class="example-text">${hl(exZ, q)}</p>
-      ${exT ? `<p class="example-trans">${hl(exT, q)}</p>` : ''}
+      ${exT ? `<p class="example-trans">${highlightEnglish(exT, q, word, definition, exZ)}</p>` : ''}
     </div>` : ''}
 
     ${aiEnabled ? `<div class="ai-section" id="aiSection">
