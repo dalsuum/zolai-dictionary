@@ -229,13 +229,13 @@ function cardHTML({ word, senses }, q) {
   const my  = senses.find(s => s.wseq === 1);
   const pos = svc.synset(en?.wrte ?? 0);
   const p   = pal(pos.id);
-  const { definition } = parseSense(en?.sense ?? '');
+  const { definition } = parseSense(en?.sense || en?.suggestion || '');
   const paired = pairedQueries(word.word, definition, q);
   return `<div class="word-card${selected===word.word?' is-active':''}" data-word="${sanitize(word.word)}">
     <div class="wc-zolai">${hl(word.word, paired.tedim)}</div>
-    <div class="wc-en">${hl(truncate(definition, 55), paired.english)}</div>
-    ${my ? `<div class="wc-my">${hl(truncate(my.sense, 45), q)}</div>` : ''}
-    <div class="wc-foot"><span class="badge" style="background:${p.bg};color:${p.text};border-color:${p.bd}">${sanitize(pos.name)}</span></div>
+    <div class="wc-en">${definition ? hl(truncate(definition, 55), paired.english) : 'Meaning pending'}</div>
+    ${(my?.sense || my?.suggestion) ? `<div class="wc-my">${hl(truncate(my.sense || my.suggestion, 45), q)}</div>` : ''}
+    <div class="wc-foot"><span class="badge" style="background:${p.bg};color:${p.text};border-color:${p.bd}">${en?.needsReview ? (en.suggestion ? 'Suggested · unreviewed' : 'Example only') : sanitize(pos.name)}</span></div>
   </div>`;
 }
 
@@ -243,11 +243,11 @@ function chipHTML(w) {
   const senses = svc.sensesFor(w.word);
   const en = senses.find(s => s.wseq === 0);
   const my = senses.find(s => s.wseq === 1);
-  const { definition } = parseSense(en?.sense ?? '');
+  const { definition } = parseSense(en?.sense || en?.suggestion || '');
   return `<div class="chip${selected===w.word?' is-active':''}" data-word="${sanitize(w.word)}">
     <span class="chip-z">${sanitize(w.word)}</span>
-    <span class="chip-e">${sanitize(truncate(definition, 22))}</span>
-    ${my ? `<span class="chip-m">${sanitize(truncate(my.sense, 20))}</span>` : ''}
+    <span class="chip-e">${sanitize(truncate(en?.needsReview ? (definition ? 'Possible: ' + definition : 'Meaning pending') : definition, 28))}</span>
+    ${(my?.sense || my?.suggestion) ? `<span class="chip-m">${sanitize(truncate(my.sense || my.suggestion, 20))}</span>` : ''}
   </div>`;
 }
 
@@ -271,22 +271,22 @@ function renderDetail(word) {
 
   const pos   = svc.synset(en.wrte);
   const p     = pal(pos.id);
-  const { definition, notes } = parseSense(en.sense);
-  const { zolai: exZ, translation: exT } = parseExam(en.exam);
+  const { definition, notes } = parseSense(en.sense || en.suggestion);
+  const { zolai: exZ, translation: exT } = parseExam(en.displayExample || en.exam);
   const prefs = svc.getPrefs();
   const q = query.trim();  // current search query for highlighting
 
   const paired = pairedQueries(word, definition, q);
 
-  // Image keyword — extract from definition, fallback to word
+  // Skip images when only a verse is available.
   const keyword = buildImgKeyword(definition);
   // Google Images search using best available term
-  const searchTerm = keyword || definition.split(' ').slice(0,3).join(' ') || word;
+  const searchTerm = keyword || word;
   const gUrl = `https://www.google.com/search?udm=2&q=${encodeURIComponent(searchTerm + ' ' + word + ' Zomi Tedim Myanmar')}`;
 
   $d.innerHTML = `<div class="detail">
 
-    ${prefs.showImages ? `
+    ${prefs.showImages && keyword ? `
     <div class="img-area" id="imgArea">
       <div class="img-loading">
         <span class="spinner"></span>
@@ -298,18 +298,18 @@ function renderDetail(word) {
 
     <div class="detail-zolai">${hl(word, paired.tedim)}</div>
     <div class="detail-pos">
-      <span class="badge" style="background:${p.bg};color:${p.text};border-color:${p.bd}">${sanitize(pos.name)}</span>
-      ${pos.shortname ? `<span style="font-size:11px;color:var(--text-3);margin-left:5px">${sanitize(pos.shortname)}</span>` : ''}
+      <span class="badge" style="background:${p.bg};color:${p.text};border-color:${p.bd}">${en?.needsReview ? (en.suggestion ? 'Suggested · unreviewed' : 'Example only') : sanitize(pos.name)}</span>
+      ${!en.needsReview && pos.shortname ? `<span style="font-size:11px;color:var(--text-3);margin-left:5px">${sanitize(pos.shortname)}</span>` : ''}
     </div>
 
     <div class="meanings">
       <div class="meaning-row">
         <span class="lang-tag lang-en">EN</span>
-        <span class="meaning-en">${hl(definition, paired.english)}</span>
+        <span class="meaning-en">${definition ? hl(definition, paired.english) : 'Meaning pending review'}</span>
       </div>
-      ${my ? `<div class="meaning-row">
+      ${(my?.sense || my?.suggestion) ? `<div class="meaning-row">
         <span class="lang-tag lang-my">MM</span>
-        <span class="meaning-my">${hl(my.sense, q)}</span>
+        <span class="meaning-my">${hl(my.sense || my.suggestion, q)}</span>
       </div>` : ''}
     </div>
 
@@ -324,6 +324,12 @@ function renderDetail(word) {
       ${exT ? `<p class="example-trans">${highlightEnglish(exT, q, word, definition, exZ)}</p>` : ''}
     </div>` : ''}
 
+    ${en.excerpt ? `<details class="section">
+      <summary>Other corpus excerpts</summary>
+      <p class="example-trans">${hl(en.excerpt, q)}</p>
+      ${my?.excerpt ? `<p class="example-trans">${hl(my.excerpt, q)}</p>` : ''}
+    </details>` : ''}
+
     ${aiEnabled ? `<div class="ai-section" id="aiSection">
       ${aiCache.get(word)
         ? `<div class="ai-context">${sanitize(aiCache.get(word))}</div>`
@@ -336,7 +342,7 @@ function renderDetail(word) {
   document.getElementById('aiBtn')?.addEventListener('click', () => getAICtx(word));
 
   // Load image async (non-blocking)
-  if (prefs.showImages) loadImage(word, keyword, gUrl);
+  if (prefs.showImages && keyword) loadImage(word, keyword, gUrl);
 }
 
 // ── Image helpers ─────────────────────────────────────────────────────────────
@@ -373,13 +379,7 @@ function buildImgKeyword(definition) {
     return words.slice(0, 2).join(' ') || null;
   }
 
-  // Verse fragment: try extracting nouns after articles
-  const nouns = [];
-  for (const m of def.matchAll(/\b(?:the|a|an|his|her|their|its|of)\s+([a-zA-Z]{4,})/gi)) {
-    const w = m[1].toLowerCase();
-    if (!IMG_STOP.has(w) && !VERSE_START.has(w)) nouns.push(w);
-  }
-  return nouns.length ? nouns.slice(0, 2).join(' ') : null;
+  return null;
 }
 
 async function loadImage(word, keyword, gUrl) {

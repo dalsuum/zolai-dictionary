@@ -1,5 +1,5 @@
 import { readDrafts } from './drafts.js';
-import { scan, missing } from './corpus.js';
+import { scan, reviewable } from './corpus.js';
 
 export function mountCorpus(anchor, sync, review) {
   const root = document.createElement('details');
@@ -12,7 +12,7 @@ export function mountCorpus(anchor, sync, review) {
     <input type="file" accept=".jsonl" aria-label="Tedim JSONL file">
     <p role="status"></p>
     <section hidden>
-      <input class="input" type="search" placeholder="Filter missing words" aria-label="Filter missing words">
+      <input class="input" type="search" placeholder="Filter words for review" aria-label="Filter words for review">
       <label>Minimum occurrences <input type="number" min="1" value="1" style="width:5rem"></label>
       <button class="btn btn-secondary" data-reset>Restore skipped</button>
       <div data-list></div>
@@ -28,12 +28,12 @@ export function mountCorpus(anchor, sync, review) {
   const skipped = new Set();
   function render() {
     if (!result) return;
-    const candidates = missing(result.forms, base, keys);
+    const candidates = reviewable(result.forms, base, keys);
     const filter = search.value.trim().toLowerCase().replace(/[‘’]/g, "'");
     const items = candidates.filter(x => !skipped.has(x.word) &&
       x.count >= Math.max(1, Number(min.value)) && x.word.includes(filter));
     status.textContent = [result.rows + ' rows', result.forms.length + ' distinct forms',
-      candidates.length + ' missing', items.length + ' shown by filters'].join(' · ');
+      candidates.length + ' for review', items.length + ' shown by filters'].join(' · ');
     const pages = Math.max(1, Math.ceil(items.length / 10));
     page = Math.min(page, pages - 1);
     get('[data-page]').textContent = ' ' + (page + 1) + ' / ' + pages + ' ';
@@ -62,6 +62,7 @@ export function mountCorpus(anchor, sync, review) {
         }
         note.after(evidence);
       }
+      if (item.repair) row.querySelector('button').textContent = 'Review definition';
       row.querySelector('button').onclick = () => review(item);
       row.lastElementChild.onclick = () => { skipped.add(item.word); render(); };
       list.append(row);
@@ -106,5 +107,5 @@ export function mountCorpus(anchor, sync, review) {
 export async function loadBase() {
   const response = await fetch('/db/words.json', { cache: 'no-store' });
   if (!response.ok) throw Error('Cannot check base dictionary.');
-  return (await response.json()).words;
+  return response.json();
 }
