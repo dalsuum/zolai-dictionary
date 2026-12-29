@@ -1,43 +1,63 @@
-// firestore.rules — Security rules for Zolai Dictionary
-//
-// To deploy these rules:
-//   1. Open https://console.firebase.google.com → zolai-dictionary
-//   2. Build → Firestore Database → Rules tab
-//   3. Replace the default rules with this file's content
-//   4. Click "Publish"
-
+// dictionaryEdits/{lowercase headword} is the published trilingual dictionary.
+// Every revision replaces the full record. Fields and length limits are checked below.
+// revision is a random Firestore ID, editedAt is the commit time. No identity fields.
+// editAudit/{revision} is immutable. actor (UID), key (headword), deleted (bool)
+// and at (commit time) are mandatory. Only an admin can read their own record.
+// Legacy edits/config, backend quotas and other paths are private to the Admin SDK.
 rules_version = '2';
-
 service cloud.firestore {
   match /databases/{database}/documents {
-
-    // /edits collection — admin overlay over base words.json
-    match /edits/{wordKey} {
-      // Anyone can read — public dictionary needs to display the corrections
-      allow read: if true;
-
-      // Only authenticated admins listed below can write
-      allow create, update, delete: if request.auth != null
-        && request.auth.token.email in [
-          'dalsuum08@gmail.com'
-          // To add more admins, append email addresses to this list
-        ];
+    function isAuthenticated() { return request.auth != null; }
+    function isOwner(uid) { return isAuthenticated() && uid == request.auth.uid; }
+    function admin() {
+      return isAuthenticated() && request.auth.token.get('admin', false) == true;
+    }
+    function validEdit(data, key) {
+      return data.keys().hasOnly(['word', 'wrte', 'senseEn', 'senseMy', 'exam',
+                                   'notes', 'deleted', 'revision', 'editedAt'])
+        && data.word is string && data.word.size() <= 100
+        && data.word.matches("[a-zA-ZÀ-ÖØ-öø-ÿ][a-zA-ZÀ-ÖØ-öø-ÿ ’'-]*")
+        && data.word.lower() == key
+        && data.wrte is int && data.wrte in [0,1,2,3,4,5,6,7,19]
+        && data.deleted is bool
+        && data.senseEn is string && data.senseEn.size() <= 1000
+        && (data.deleted || data.senseEn.size() > 0)
+        && data.senseMy is string && data.senseMy.size() <= 1000
+        && data.exam is string && data.exam.size() <= 4000
+        && data.notes is string && data.notes.size() <= 2000
+        && data.revision is string && data.revision.matches('[a-zA-Z0-9]{20}')
+        && data.editedAt == request.time;
+    }
+    function hasNewAudit(key, edit) {
+      let path = /databases/$(database)/documents/editAudit/$(edit.revision);
+      let after = getAfter(path).data;
+      return !exists(path) && after.key == key && after.actor == request.auth.uid
+        && after.at == request.time && after.deleted == edit.deleted;
+    }
+    function matchesEdit(id, audit) {
+      let edit = getAfter(/databases/$(database)/documents/dictionaryEdits/$(audit.key)).data;
+      return edit.revision == id && edit.editedAt == request.time && edit.deleted == audit.deleted;
     }
 
-    // /config/site — global site settings (GA ID, OpenRouter key, AI model)
-    // Stored here so admin's settings survive browser-data clearing
-    match /config/{configId} {
-      // Anyone can read — public site loads GA ID and AI config from here
+    // Every published revision and its private audit entry must commit together.
+    match /dictionaryEdits/{key} {
       allow read: if true;
-
-      // Only authenticated admins can write
-      allow create, update, delete: if request.auth != null
-        && request.auth.token.email in [
-          'dalsuum08@gmail.com'
-        ];
+      allow create, update: if admin() && validEdit(request.resource.data, key)
+                            && hasNewAudit(key, request.resource.data);
+      // Use a deletion marker to hide a base word without erasing history.
     }
-
-    // Default deny — no other collections are accessible
+    function validAudit(id, data) {
+      return data.keys().hasOnly(['actor', 'key', 'at', 'deleted'])
+        && isOwner(data.actor) && data.at == request.time
+        && data.key is string && data.key.matches('[^/]{1,100}')
+        && data.deleted is bool && matchesEdit(id, data);
+    }
+    match /editAudit/{id} {
+      allow get: if admin() && isOwner(resource.data.actor);
+      allow create: if admin() && validAudit(id, request.resource.data);
+      // No update or delete permission. This also makes the actor immutable.
+    }
+    // Legacy /edits and /config may contain private data. Never reopen them.
     match /{document=**} {
       allow read, write: if false;
     }

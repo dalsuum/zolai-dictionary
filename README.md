@@ -21,16 +21,16 @@ The Zolai language (also called Tedim Chin) is spoken by the Zomi people of the 
 
 - 🔍 **Ranked trilingual search** — type in Zolai, English, or Myanmar; results sorted by relevance
 - 📖 **7,861 headwords** with English + Myanmar translations
-- 🎯 **Bidirectional lookup** — search "debt" finds Zolai `leiba`; search Myanmar `အာဏာ` finds `aana`
+- 🎯 **Bidirectional lookup** — search "water" finds Zolai `Tui`; search Myanmar `အာဏာ` finds `aana`
 - 🖼 **Smart images** — Wikipedia thumbnails for real definitions, Google Images search for verse-based words
 - 🔤 **Color-coded POS badges** — Noun, Verb, Adjective, etc.
 - 📝 **Example sentences** with parallel English Bible translations
-- ✦ **AI cultural context** (optional) — powered by OpenRouter, free tier
+- ✦ **AI cultural context** — disabled on Spark, optional server function prepared
 - 📄 **Paginated browse** with A–Z alphabet jump
 - ⚙️ **Admin panel** at `/admin` — Google Sign-In protected, edits sync live to all visitors
 - 🔄 **Real-time corrections** via Firestore overlay (admin saves → live for everyone in < 1s)
 - 🔍 **Match highlighting** in search results and detail panel
-- 📊 **Google Analytics** with custom events (search, view_word, ai_context_request)
+- 📊 **Usage counts** — sandboxed analytics receives only numeric search and word-view totals
 - 🌙 **Dark mode** — respects `prefers-color-scheme`
 - 📱 **Responsive** — works on mobile and desktop
 - 💾 **Offline-friendly** — IndexedDB caches data for instant subsequent loads
@@ -42,7 +42,7 @@ The Zolai language (also called Tedim Chin) is spoken by the Zomi people of the 
 | URL | Description |
 |-----|-------------|
 | `/` | Public dictionary — search and browse |
-| `/admin` | Admin panel — Google Sign-In; manage words + settings |
+| `/admin` | Admin panel — Google Sign-In; manage words |
 
 ---
 
@@ -53,10 +53,10 @@ The Zolai language (also called Tedim Chin) is spoken by the Zomi people of the 
 | **Web** | HTML5, CSS3 custom properties, ES Modules — no framework, no build step |
 | **App** | Vanilla JS — `DictionaryService`, `AuthService`, `FirestoreSync`, `LocalStorageAdapter` |
 | **Base data** | Static JSON (`db/words.json`) — exported from SQLite schema |
-| **Live edits** | Firestore overlay (`/edits` collection) — admin corrections sync in real-time |
+| **Live edits** | Firestore overlay (`/dictionaryEdits` collection) — admin corrections sync in real-time |
 | **Cache** | IndexedDB — instant subsequent loads (< 100ms) |
-| **Auth** | Firebase Authentication — Google Sign-In with email whitelist |
-| **AI** | OpenRouter API — free tier, 100+ models, OpenAI-compatible |
+| **Auth** | Firebase Authentication — Google Sign-In with admin custom claim |
+| **AI** | Optional App Check-protected callable with Secret Manager |
 | **Hosting** | Google Firebase Hosting (CDN-backed, HTTPS, free tier) |
 | **CI/CD** | GitHub Actions → auto-deploy on push to `main` |
 | **Analytics** | Google Analytics GA4 |
@@ -72,7 +72,7 @@ zolai-dictionary/
 │   └── words.json               # Base database (7,861 words · 15,702 senses)
 │
 ├── app/
-│   ├── auth.js                  # Firebase Auth — Google Sign-In + email whitelist
+│   ├── auth.js                  # Firebase Auth — Google Sign-In + admin custom claim
 │   ├── dictionary.js            # DictionaryService — search, CRUD, IndexedDB cache, overlay merge
 │   ├── firestore-sync.js        # Real-time overlay sync — admin edits → all visitors
 │   ├── storage.js               # LocalStorageAdapter — prefs only
@@ -92,7 +92,7 @@ zolai-dictionary/
 ├── index.html                   # Public dictionary
 ├── admin.html                   # Admin panel (separate route, noindex)
 ├── firebase.json                # Firebase Hosting config + cache headers
-├── firestore.rules              # Firestore security rules (admin email whitelist)
+├── firestore.rules              # Firestore security rules (admin custom claim)
 └── LICENSE                      # MIT
 ```
 
@@ -117,7 +117,7 @@ zolai-dictionary/
                                     │
                                     ↓ applyOverlay()
                         ┌──────────────────────┐
-                        │  Firestore /edits    │   Admin corrections
+                        │  Firestore overlay   │   Admin corrections
                         │  (live snapshot)     │   Real-time updates
                         └──────────────────────┘
 ```
@@ -146,7 +146,7 @@ Follows the [ZomiLanguage/dictionary](https://github.com/ZomiLanguage/dictionary
 ### Firestore overlay schema
 
 ```jsonc
-// /edits/{wordKey}
+// /dictionaryEdits/{wordKey}
 {
   word:     "aana",
   wrte:     0,
@@ -155,7 +155,7 @@ Follows the [ZomiLanguage/dictionary](https://github.com/ZomiLanguage/dictionary
   exam:     "...",
   notes:    "...",
   deleted:  false,
-  editedBy: "admin@example.com",
+  revision: "random revision ID",
   editedAt: 1730000000  // server timestamp
 }
 ```
@@ -222,42 +222,19 @@ node scripts/enrich-definitions.mjs
 
 ---
 
-## Deployment
+## Security and deployment
 
-Every push to `main` auto-deploys via GitHub Actions.
+Run `npm ci`, `npm ci --prefix functions`, `npm test`, `npm run test:rules` and
+`npm run build` with Node 22 and Java 21. The tests use a local demo project.
+Hosting publishes the staged `public/` directory only. The GitHub workflow on
+`main` deploys Hosting. Firestore rules and custom claims are separate.
 
-### One-time Firebase setup
-
-1. **Firebase Console → Project settings → Service accounts → Generate new private key**
-2. **GitHub repo → Settings → Secrets → Actions** — add `FIREBASE_SERVICE_ACCOUNT` with the JSON contents
-3. **Firebase Console → Authentication → Sign-in method → Google → Enable**
-4. **Firebase Console → Build → Firestore Database → Create database** (production mode, choose region)
-5. **Firestore Database → Rules tab** — paste contents of [`firestore.rules`](firestore.rules) → Publish
-
-### Adding admin emails
-
-Two places need updating:
-
-1. [`app/auth.js`](app/auth.js) — `AUTHORIZED_EMAILS` array (controls login access)
-2. [`firestore.rules`](firestore.rules) — email list inside `request.auth.token.email in [...]` (controls write access)
-
-Both must match. Push to `main` to redeploy auth.js; manually publish updated rules in Firebase Console.
-
----
-
-## Admin Settings
-
-Sign in at `/admin` to access **⚙️ Site settings**:
-
-| Setting | Storage | Purpose |
-|---------|---------|---------|
-| Google Analytics Measurement ID | localStorage `ga_measurement_id` | GA4 tracking ID |
-| OpenRouter API Key | localStorage `ai_api_key` | AI cultural context (free key at [openrouter.ai](https://openrouter.ai/keys)) |
-| OpenRouter Model | localStorage `ai_model` | Which model to use (default: `meta-llama/llama-3.1-8b-instruct:free`) |
-
-These settings live in the admin's browser only — they don't affect other users.
-
----
+See [the production rollout](scripts/ROLLOUT.md) before deploying this release.
+Admin access requires Google sign-in and a server-assigned boolean admin claim.
+Each published correction and its private UID-based audit record commit together.
+Legacy settings and edits are closed to clients. Administrative pages have no
+analytics. Public aggregate measurement is configured in `app/counts.js`.
+Read [the security policy](SECURITY.md) for incident response and reporting.
 
 ## Contributing
 

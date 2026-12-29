@@ -6,13 +6,24 @@
   "scripts": {
     "extract": "node scripts/extract-bible-words.mjs",
     "enrich": "node scripts/enrich-definitions.mjs",
-    "serve": "python3 -m http.server 8000"
+    "serve": "python3 -m http.server 8000",
+    "test": "node --test tests/unit.test.mjs",
+    "test:rules": "firebase emulators:exec --only firestore --project demo-zolai \"node --test tests/firestore.test.mjs\"",
+    "build": "node scripts/build-site.mjs && node scripts/build-lexicon.mjs"
   },
   "repository": {
     "type": "git",
     "url": "git+https://github.com/dalsuum/zolai-dictionary.git"
   },
-  "keywords": ["zolai", "tedim", "zomi", "chin", "myanmar", "dictionary", "trilingual"],
+  "keywords": [
+    "zolai",
+    "tedim",
+    "zomi",
+    "chin",
+    "myanmar",
+    "dictionary",
+    "trilingual"
+  ],
   "author": "dalsuum",
   "license": "MIT",
   "bugs": {
@@ -21,5 +32,11 @@
   "homepage": "https://zolai-dictionary.web.app",
   "dependencies": {
     "@anthropic-ai/sdk": "^0.91.1"
-  }
+  },
+  "devDependencies": {
+    "@firebase/rules-unit-testing": "6.0.0",
+    "firebase": "13.5.1",
+    "firebase-tools": "15.8.0"
+  },
+  "type": "module"
 }
