@@ -1,5 +1,5 @@
 import { mountCorpus, loadBase } from './corpus-panel.js';
-import { missing } from './corpus.js';
+import { reviewable } from './corpus.js';
 let corpus, candidate;
 import { AuthService }       from './auth.js?v=2';
 import { DictionaryService } from './dictionary.js';
@@ -26,6 +26,7 @@ const svc   = new DictionaryService();
 const fsync = new FirestoreSync();
 
 // ── State ─────────────────────────────────────────────────────────────────────
+let pendingOnly = false;
 let filterVal  = '';
 let editTarget = null;
 let toastTimer;
@@ -146,7 +147,8 @@ async function handleSignIn() {
 
 // ── Admin table ───────────────────────────────────────────────────────────────
 function renderTable() {
-  const all      = svc.allWords();
+  const all = svc.allWords().filter(w => !pendingOnly ||
+    svc.sensesFor(w.word).some(s => s.needsReview));
   const f        = filterVal.toLowerCase().trim();
   const filtered = f
     ? all.filter(w => {
@@ -163,6 +165,7 @@ function renderTable() {
         <span class="muted" style="font-size:14px;font-weight:400">${all.length.toLocaleString()} words</span>
       </h1>
       <div class="toolbar-right">
+        <label><input type="checkbox" id="pendingOnly" ${pendingOnly ? 'checked' : ''}> Needs review</label>
         <input class="input filter-input" type="search" id="filterInput"
                placeholder="Filter words…" value="${sanitize(filterVal)}"
                aria-label="Filter word list" />
@@ -187,6 +190,10 @@ function renderTable() {
       </table>
     </div>`;
 
+  document.getElementById('pendingOnly').onchange = e => {
+    pendingOnly = e.target.checked;
+    renderTable();
+  };
   document.getElementById('filterInput').addEventListener('input', e => {
     filterVal = e.target.value; renderTable();
   });
@@ -209,9 +216,9 @@ function rowHTML(word) {
   const { definition } = parseSense(en?.sense ?? '');
   return `<tr>
     <td class="col-word">${sanitize(word.word)}</td>
-    <td class="col-en">${sanitize(definition)}</td>
-    <td class="col-my">${sanitize(my?.sense?.slice(0,40) ?? '—')}</td>
-    <td class="col-pos"><span class="badge" style="background:${p.bg};color:${p.text};border-color:${p.bd}">${sanitize(pos.name)}</span></td>
+    <td class="col-en">${sanitize(definition || en?.suggestion || 'Pending')}</td>
+    <td class="col-my">${sanitize((my?.sense || my?.suggestion || '—').slice(0,40))}</td>
+    <td class="col-pos"><span class="badge" style="background:${p.bg};color:${p.text};border-color:${p.bd}">${en?.needsReview ? 'Needs review' : sanitize(pos.name)}</span></td>
     <td class="col-actions"><div class="row-actions">
       <button class="btn btn-secondary btn-sm" data-edit="${sanitize(word.word)}">Edit</button>
       <button class="btn btn-danger    btn-sm" data-delete="${sanitize(word.word)}">Del</button>
@@ -241,7 +248,8 @@ function openCandidate(item) {
   openAddModal();
   candidate = item;
   const field = document.getElementById('f-word');
-  field.value = item.word;
+  field.value = item.repair || item.word;
+  if (item.repair) document.getElementById('f-exam').value = item.originalExample || '';
   field.readOnly = true;
   const context = document.createElement('p');
   context.id = 'corpusContext';
@@ -261,8 +269,8 @@ function openCandidate(item) {
     document.getElementById('modalSaveBtn').before(label);
   }
   document.getElementById('modalTitle').after(context);
-  document.getElementById('modalTitle').textContent = 'Review missing word';
-  document.getElementById('modalSaveBtn').textContent = 'Publish new word';
+  document.getElementById('modalTitle').textContent = item.repair ? 'Review definition' : 'Review missing word';
+  document.getElementById('modalSaveBtn').textContent = item.repair ? 'Publish definition' : 'Publish new word';
   document.getElementById('f-sense-en').focus();
 }
 
@@ -285,6 +293,13 @@ function openEditModal(word) {
   const en = senses.find(s => s.wseq === 0);
   const my = senses.find(s => s.wseq === 1);
   const { definition, notes } = parseSense(en?.sense ?? '');
+  if (en?.needsReview) {
+    openCandidate({word,repair:word,originalExample:en.displayExample || en.exam,ref:'Review',sentence:'Check both languages and select a part of speech.',draft:{
+      en:en.suggestion || '',my:my?.suggestion || '',status:'unverified',pos:-1,reason:'Corpus entry'
+    }});
+    document.getElementById('corpusContext').textContent = 'Check the suggested meanings and select a part of speech before publishing.';
+    return;
+  }
   document.getElementById('modalTitle').textContent  = `Edit — ${word}`;
   document.getElementById('modalSaveBtn').textContent = 'Save changes';
   document.getElementById('f-word').value     = word;
@@ -322,11 +337,12 @@ async function handleSave() {
     const entry = { wrte, senseEn, senseMy, exam, notes };
     const selected = candidate;
     if (selected) {
-      if (word !== selected.word || !missing([selected], await loadBase(), []).length)
+      const [current] = reviewable([selected], await loadBase(), new Set());
+      if (!current || current.repair !== selected.repair || word !== (current.repair || current.word))
         throw Error('This word cannot be added. Check the dictionary again.');
       if (candidate !== selected || !corpus) return;
       await fsync.saveEdit(word, entry, true);
-      corpus?.update([word]);
+      corpus?.update([selected.word]);
     } else {
       await fsync.saveEdit(word, entry);
     }
@@ -336,7 +352,7 @@ async function handleSave() {
   } catch (err) {
     showToast(`Save failed: ${err.message}`, 'error');
   } finally {
-    if ($btn) { $btn.disabled = false; $btn.textContent = candidate ? 'Publish new word' : editTarget ? 'Save changes' : 'Add word'; }
+    if ($btn) { $btn.disabled = false; $btn.textContent = candidate?.repair ? 'Publish definition' : candidate ? 'Publish new word' : editTarget ? 'Save changes' : 'Add word'; }
   }
 }
 

@@ -26,11 +26,17 @@ function equivalents(word, definition, english) {
   const hint = phrases.get(key);
   if (hint && english.includes(hint[0])) return [hint[1]];
   // A verse excerpt is not a gloss. Never split it into individual keywords.
+  const labels = definition.split('/').map(x => x.trim());
+  const variants = labels.flatMap(x => {
+    if (!/^[a-z]{3,}$/i.test(x) || /s$/i.test(x)) return [x];
+    const plural = /[^aeiou]y$/i.test(x) ? x.slice(0,-1)+'ies' : x + (/([xz]|ch|sh)$/i.test(x) ? 'es' : 's');
+    return [x, plural];
+  });
   const glosses = definition.length <= 70 && !/[,;:!?]/.test(definition)
-    ? definition.split("/").map(x => x.trim().replace(/^to\s+/i,'').replace(/\s*\([^)]*\)$/,'').trim())
+    ? variants.map(x => x.trim().replace(/^to\s+/i,'').replace(/\s*\([^)]*\)$/,'').trim())
       .filter(x => x && x.split(/\s+/).length <= 2 && whole(x).test(english))
     : [];
-  if (glosses.length && definition.split(/\s+/).length <= 6) return glosses;
+  if (glosses.length && definition.split(/\s+/).length <= 10) return [...new Set(glosses)];
   const candidate = links.get(key);
   return candidate ? [candidate] : [];
 }
@@ -66,7 +72,7 @@ export function highlightEnglish(english, query, word, definition, tedim) {
 export function pairedQueries(word, definition, query) {
   const defaults = { tedim: query, english: query };
   const labels = definition.split(/\s+\/\s+/);
-  if (!query || labels.length < 2 || !labels.every(x => /^[a-z]+(?: [a-z]+)?$/i.test(x)))
+  if (!query || !labels.every(x => /^[a-z]+(?: [a-z]+)?$/i.test(x)))
     return defaults;
   const key = query.replace(/^"([^"]+)"$/, '$1').toLowerCase();
   if (word.toLowerCase() === key)

@@ -44,3 +44,22 @@ export async function requireAbsent(transaction, reference, key) {
       throw Error('An entry already exists. Refresh the review list.');
   }
 }
+
+// Only explicitly flagged, empty base entries can receive a repair draft.
+// Always exclude published or hidden overlays, including apostrophe variants.
+export function reviewable(forms, db, overlay) {
+  const blocked = new Set([...overlay].map(keyOf));
+  const absent = new Set(missing(forms, db.words, blocked).map(f => f.word));
+  const pending = new Map();
+  for (const row of db.senses) {
+    const key = keyOf(row.word);
+    if (row.sense) blocked.add(key);
+    if (row.wseq === 0 && row.needsReview === true) pending.set(key,row);
+  }
+  return forms.flatMap(item => {
+    if (blocked.has(item.word)) return [];
+    if (absent.has(item.word)) return [item];
+    const base = pending.get(item.word);
+    return item.draft && base ? [{...item, repair:base.word, originalExample:base.displayExample || base.exam}] : [];
+  });
+}

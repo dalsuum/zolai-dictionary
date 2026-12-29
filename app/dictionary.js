@@ -18,7 +18,7 @@ import { normalise } from './utils.js';
 const IDB_NAME    = 'zolai_dict';
 const IDB_VERSION = 1;
 const IDB_STORE   = 'data';
-const CACHE_KEY   = 'words_v4';
+const CACHE_KEY   = 'words_v5';
 const CACHE_TTL   = 24 * 60 * 60 * 1000; // 24 hours
 
 export class DictionaryService {
@@ -49,7 +49,7 @@ export class DictionaryService {
       onProgress?.('Ready', 100);
     } else {
       onProgress?.('Downloading dictionary…', 20);
-      const res = await fetch('./db/words.json?v=4');
+      const res = await fetch('./db/words.json?v=5');
       if (!res.ok) throw new Error(`Download failed (${res.status}). Check your connection.`);
 
       onProgress?.('Parsing data…', 70);
@@ -258,15 +258,21 @@ export class DictionaryService {
     for (const [word, rows] of this._senseMap) {
       const nw       = normalise(word);
       const nsList   = rows.filter(s => s.wseq === 0).map(s => normalise(s.sense));
-      const examList = rows.filter(s => s.wseq === 0).map(s => normalise(s.exam ?? ''));
+      const examList = rows.filter(s => s.wseq === 0).map(s => normalise(s.displayExample || s.exam || ''));
       const myList   = rows.filter(s => s.wseq === 1).map(s => s.sense);
       const myNormList = myList.map(s => normalise(s));
 
+      const hints = rows.filter(s => s.suggestion).map(s => normalise(s.suggestion));
+      const excerpts = rows.filter(s => s.excerpt).map(s => normalise(s.excerpt));
       let totalScore  = 0;
       let allTermsHit = true;
 
       for (const term of terms) {
-        const tScore = this._scoreSingleTerm(term, nw, nsList, examList, myList, myNormList);
+        let tScore = this._scoreSingleTerm(term, nw, nsList, examList, myList, myNormList);
+        const t = normalise(term);
+        if (hints.some(h => h.split(' / ').includes(t))) tScore = Math.max(tScore, 80);
+        else if (t.length >= 3 && hints.some(h => h.includes(t))) tScore = Math.max(tScore, 24);
+        if (!tScore && t.length >= 3 && excerpts.some(x => x.includes(t))) tScore = 8;
         if (tScore === 0) { allTermsHit = false; break; }
         totalScore += tScore;
       }

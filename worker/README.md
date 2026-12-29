@@ -40,3 +40,11 @@ Keep the same corpus, base dictionary, model and output for resume. Use a fresh 
 Copy only data.local/drafts.jsonl to your computer. Open the dictionary admin panel, expand Hugging Face Corpus Import and select that file. Compare parallel verses, then choose Enrich. Edit both meanings, select the appropriate part of speech and confirm review. Skip names or unsupported grammatical categories. An abstention needs manual definitions. Only Publish new word creates an entry. The draft file remains local and includes corpus excerpts. Skip state lasts for the tab only.
 
 Run offline tests from the repository root with `node --test tests/corpus.mjs tests/openrouter.mjs`.
+
+## Review existing entries with missing definitions
+
+Use the existing corpus and Docker setup. Preview five entries for free with
+`docker compose run --rm --pull never pilot --repair --limit 5`.
+Adding `--run` sends context to OpenRouter and can spend credits. The repair queue uses the local base dictionary. It cannot see recent Firestore edits. The admin importer filters those out and checks again when you publish.
+
+The output defaults to repair-0.jsonl in data.local. Increase the limit to 100 to resume. For subsequent groups of 100 use --offset 100, --offset 200 and so on with the same input files. Each offset has its own default output file. Transfer the JSONL to the admin importer. Review each suggestion against the original example before publishing. If a term is absent from the parallel corpus, the worker tries its dictionary example, with no Myanmar source text and an occurrence count of one for that example. Entries without usable context are skipped. Review these manually with the Needs review filter.
