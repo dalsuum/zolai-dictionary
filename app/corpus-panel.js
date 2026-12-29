@@ -1,3 +1,4 @@
+import { readDrafts } from './drafts.js';
 import { scan, missing } from './corpus.js';
 
 export function mountCorpus(anchor, sync, review) {
@@ -6,8 +7,8 @@ export function mountCorpus(anchor, sync, review) {
   root.style.paddingBlock = '1rem';
   root.innerHTML = `
     <summary style="cursor:pointer;font-weight:600">Hugging Face Corpus Import</summary>
-    <p>Choose verses.jsonl or parallel.jsonl from Tedim-Bible-Corpus (32 MiB max).
-    Only Tedim text is scanned. Review stays in this tab. Only individually published entries go live.</p>
+    <p>Choose verses.jsonl or parallel.jsonl from Tedim-Bible-Corpus, or an OpenRouter drafts.jsonl file (32 MiB max).
+    AI suggestions require human review. Review stays in this tab. Only individually published entries go live.</p>
     <input type="file" accept=".jsonl" aria-label="Tedim JSONL file">
     <p role="status"></p>
     <section hidden>
@@ -45,6 +46,22 @@ export function mountCorpus(anchor, sync, review) {
       row.innerHTML = '<strong></strong><p></p><button class="btn btn-primary btn-sm">Enrich</button> <button class="btn btn-secondary btn-sm">Skip</button>';
       row.querySelector('strong').textContent = item.word + ' · ' + item.count + ' occurrences';
       row.querySelector('p').textContent = item.ref + ' — ' + item.sentence;
+      if (item.draft) {
+        const d = item.draft;
+        const note = document.createElement('p');
+        note.textContent = 'AI · ' + d.status + ' · ' +
+          (d.status === 'abstain' ? 'No suggestion' : d.en + ' / ' + d.my) + ' — ' + d.reason;
+        row.querySelector('p').after(note);
+        const evidence = document.createElement('details');
+        evidence.innerHTML = '<summary>Compare parallel verses</summary>';
+        for (const ex of item.examples) {
+          const verse = document.createElement('p');
+          verse.style.whiteSpace = 'pre-line';
+          verse.textContent = [ex.id, ex.ctd, ex.eng, ex.mya].join('\n');
+          evidence.append(verse);
+        }
+        note.after(evidence);
+      }
       row.querySelector('button').onclick = () => review(item);
       row.lastElementChild.onclick = () => { skipped.add(item.word); render(); };
       list.append(row);
@@ -67,7 +84,8 @@ export function mountCorpus(anchor, sync, review) {
       page = 0;
       search.value = '';
       min.value = 1;
-      result = scan(source);
+      const first = JSON.parse(source.trim().split('\n',1)[0]);
+      result = first?.format === 'zolai-draft-v1' ? readDrafts(source) : scan(source);
       render();
       get('section').hidden = false;
     } catch (err) {
