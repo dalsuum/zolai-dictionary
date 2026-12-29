@@ -1,0 +1,37 @@
+name: Verify dictionary Firebase release
+on:
+  push:
+    branches: [security/verify-dictionary-rollout]
+permissions:
+  contents: read
+jobs:
+  verify:
+    if: github.repository == 'dalsuum/zolai-dictionary'
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: faa6a1516f3d7f188288854f505e60114f4c33e1
+          fetch-depth: 2
+          persist-credentials: false
+      - name: Install reviewed dependencies
+        run: |
+          npm ci --ignore-scripts --no-fund --no-audit
+          npm ci --prefix functions --ignore-scripts --no-fund --no-audit
+          npm test
+      - uses: google-github-actions/auth@9f7340860df7cdfaba9f643d21e26ff0024a5e77
+        with:
+          project_id: zolai-dictionary
+          credentials_json: ${{ secrets.FIREBASE_SERVICE_ACCOUNT }}
+      - name: Check the existing single verified admin and count legacy corrections
+        shell: bash
+        run: |
+          set -euo pipefail
+          ADMIN_EMAIL="$(git show d6daac8f2f9dbc747f04250aab6e3b894b26e326:app/auth.js | sed -nE "s/^  '([^']+@[^']+)',$/\1/p")"
+          [[ -n "$ADMIN_EMAIL" && "$ADMIN_EMAIL" != *$'\n'* ]]
+          echo "::add-mask::$ADMIN_EMAIL"
+          export ADMIN_EMAIL
+          node functions/ops/rollout.mjs check
+      - name: Validate rules with Firebase
+        run: ./node_modules/.bin/firebase deploy --only firestore:rules --project zolai-dictionary --non-interactive --dry-run
