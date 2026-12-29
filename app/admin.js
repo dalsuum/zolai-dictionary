@@ -1,6 +1,9 @@
+import { mountCorpus, loadBase } from './corpus-panel.js';
+import { missing } from './corpus.js';
+let corpus, candidate;
 import { AuthService }       from './auth.js?v=2';
 import { DictionaryService } from './dictionary.js';
-import { FirestoreSync }     from './firestore-sync.js?v=2';
+import { FirestoreSync }     from './firestore-sync.js?v=3';
 import { sanitize, parseSense } from './utils.js';
 
 // ── POS palette ──────────────────────────────────────────────────────────────
@@ -44,14 +47,20 @@ async function boot() {
   auth.onAuthChange((user, message) => {
     updateNav(user);
     if (user) {
+      corpus?.remove();
+      corpus = mountCorpus($app, fsync, openCandidate);
       renderTable();
       // Subscribe to live updates so other admins' edits appear instantly
       fsync.startListening(edits => {
         svc.applyOverlay(edits);
+        corpus?.update(edits.keys());
         renderTable();
       });
     } else {
       fsync.stopListening();
+      corpus?.remove();
+      corpus = null;
+      resetCandidate();
       closeEditModal();
       closeDeleteModal();
       renderSignIn(message);
@@ -221,7 +230,30 @@ function populatePosSelect() {
 }
 
 // ── Edit modal ────────────────────────────────────────────────────────────────
+function resetCandidate() {
+  candidate = null;
+  document.getElementById('f-word').readOnly = false;
+  document.getElementById('corpusContext')?.remove();
+}
+
+function openCandidate(item) {
+  openAddModal();
+  candidate = item;
+  const field = document.getElementById('f-word');
+  field.value = item.word;
+  field.readOnly = true;
+  const context = document.createElement('p');
+  context.id = 'corpusContext';
+  context.style.cssText = 'max-height:8rem;overflow:auto;overflow-wrap:anywhere';
+  context.textContent = item.ref + ' — ' + item.sentence;
+  document.getElementById('modalTitle').after(context);
+  document.getElementById('modalTitle').textContent = 'Review missing word';
+  document.getElementById('modalSaveBtn').textContent = 'Publish new word';
+  document.getElementById('f-sense-en').focus();
+}
+
 function openAddModal() {
+  resetCandidate();
   editTarget = null;
   document.getElementById('modalTitle').textContent = 'Add word';
   document.getElementById('modalSaveBtn').textContent = 'Add word';
@@ -233,6 +265,7 @@ function openAddModal() {
 }
 
 function openEditModal(word) {
+  resetCandidate();
   editTarget = word;
   const senses = svc.sensesFor(word);
   const en = senses.find(s => s.wseq === 0);
@@ -267,14 +300,24 @@ async function handleSave() {
 
   try {
     // Write to Firestore — single source of truth, syncs to all visitors
-    await fsync.saveEdit(word, { wrte, senseEn, senseMy, exam, notes });
+    const entry = { wrte, senseEn, senseMy, exam, notes };
+    const selected = candidate;
+    if (selected) {
+      if (word !== selected.word || !missing([selected], await loadBase(), []).length)
+        throw Error('This word cannot be added. Check the dictionary again.');
+      if (candidate !== selected || !corpus) return;
+      await fsync.saveEdit(word, entry, true);
+      corpus?.update([word]);
+    } else {
+      await fsync.saveEdit(word, entry);
+    }
     // The onSnapshot listener will automatically re-render the table
     showToast(editTarget ? 'Word updated for everyone ✓' : 'Word added for everyone ✓');
     closeEditModal();
   } catch (err) {
     showToast(`Save failed: ${err.message}`, 'error');
   } finally {
-    if ($btn) { $btn.disabled = false; $btn.textContent = editTarget ? 'Save changes' : 'Add word'; }
+    if ($btn) { $btn.disabled = false; $btn.textContent = candidate ? 'Publish new word' : editTarget ? 'Save changes' : 'Add word'; }
   }
 }
 
